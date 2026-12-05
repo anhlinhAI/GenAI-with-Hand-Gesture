@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đàn không khí – Chơi nhạc bằng chuyển động</title>
+<style>
+  :root{
+    --bg:#0d0b1f; --panel:#1a1736; --line:#34306a; --text:#f3f1ff; --muted:#a9a4d6;
+    --accent:#ffd23f; --accent2:#3ff0c8;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:radial-gradient(1200px 700px at 50% -10%,#2a1f63 0%,var(--bg) 60%);color:var(--text);
+    font-family:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
+    display:flex;flex-direction:column;align-items:center;overflow:hidden}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+  #stageWrap{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center;padding:10px 10px 0}
+  #stage{position:relative;aspect-ratio:16/9;height:100%;max-width:100%;max-height:100%;border-radius:18px;overflow:hidden;
+    box-shadow:0 0 0 2px var(--line),0 20px 60px rgba(0,0,0,.5);background:#000}
+  #view{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+  video{display:none}
+
+  #hud{position:absolute;left:0;right:0;bottom:10px;display:flex;justify-content:center;gap:12px;pointer-events:none}
+  .chip{background:rgba(13,11,31,.72);border:1px solid var(--line);border-radius:999px;padding:6px 16px;font-weight:700;
+    font-size:clamp(14px,2.2vh,22px);font-variant-numeric:tabular-nums}
+  .chip b{color:var(--accent)}
+  #hud[hidden]{display:none}
+
+  #bar{width:100%;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:center;padding:10px 12px 12px}
+  .seg{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  button,select{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:9px 14px;cursor:pointer}
+  .seg button{border:0;border-radius:0}
+  .seg button.on{background:var(--accent);color:#1b1500;font-weight:700}
+  button:hover{filter:brightness(1.15)}
+  button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+  label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px}
+  input[type=range]{accent-color:var(--accent2);width:120px}
+  input[type=checkbox]{accent-color:var(--accent2);width:18px;height:18px}
+
+  .overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    background:rgba(13,11,31,.86);backdrop-filter:blur(6px);padding:4%;text-align:center}
+  .overlay[hidden]{display:none}
+  .card{max-width:640px}
+  h1{font-size:clamp(28px,6vh,56px);margin:0 0 6px;letter-spacing:.5px;text-wrap:balance}
+  h1 span{color:var(--accent)}
+  .card p{color:var(--muted);font-size:clamp(14px,2.3vh,19px);line-height:1.5;margin:8px 0}
+  .steps{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:14px 0}
+  .steps div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:clamp(13px,2vh,16px)}
+  .big{font-size:clamp(16px,2.6vh,22px);padding:14px 26px;border-radius:14px;font-weight:700}
+  .primary{background:var(--accent);color:#1b1500;border-color:var(--accent)}
+  .row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:14px}
+  #msg{color:#ffb4a8;min-height:1.4em}
+  .score{font-size:clamp(48px,12vh,110px);font-weight:800;color:var(--accent);line-height:1;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+
+<div id="stageWrap">
+  <div id="stage">
+    <canvas id="view" width="1280" height="720"></canvas>
+    <video id="cam" playsinline muted></video>
+
+    <div id="hud" hidden>
+      <div class="chip">Điểm <b id="hScore">0</b></div>
+      <div class="chip">Chuỗi <b id="hCombo">0</b></div>
+      <div class="chip">Còn <b id="hTime">60</b>s</div>
+    </div>
+
+    <div class="overlay" id="startOv">
+      <div class="card">
+        <h1>Đàn <span>không khí</span></h1>
+        <p>Biến cơ thể thành nhạc cụ. Vẫy tay vào các ô màu trên màn hình để tạo ra âm nhạc.</p>
+        <div class="steps">
+          <div>1. Đứng cách máy 1,5–2 m</div>
+          <div>2. Giơ tay vẫy vào ô nốt</div>
+          <div>3. Hai góc dưới là trống</div>
+        </div>
+        <p id="msg"></p>
+        <div class="row">
+          <button class="big primary" id="btnCam">Bật camera và chơi</button>
+          <button class="big" id="btnTouch">Chơi bằng chuột / chạm</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="overlay" id="endOv" hidden>
+      <div class="card">
+        <p>Hết giờ! Điểm của bạn</p>
+        <div class="score" id="eScore">0</div>
+        <p id="eDetail"></p>
+        <div class="row">
+          <button class="big primary" id="btnAgain">Chơi lại</button>
+          <button class="big" id="btnFree">Chơi tự do</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="bar">
+  <div class="seg" role="group" aria-label="Chế độ chơi">
+    <button id="mFree" class="on">Chơi tự do</button>
+    <button id="mGame">Thử thách 60 giây</button>
+  </div>
+  <label>Nhạc cụ
+    <select id="inst">
+      <option value="piano">Piano</option>
+      <option value="synth">Synth</option>
+      <option value="pluck">Đàn gảy</option>
+    </select>
+  </label>
+  <label><input type="checkbox" id="beat"> Nhịp trống nền</label>
+  <label>Độ nhạy <input type="range" id="sens" min="1" max="10" value="5"></label>
+  <label><input type="checkbox" id="mask" checked> Hiện chuyển động máy nhìn thấy</label>
+  <button id="btnFull">Toàn màn hình</button>
+</div>
+
+<script>
+"use strict";
+/* =========================================================
+   ĐÀN KHÔNG KHÍ – trò chơi tạo nhạc bằng chuyển động qua webcam
+   Nguyên lý: so sánh hai khung hình liên tiếp (frame differencing).
+   Điểm ảnh nào đổi độ sáng nhiều => có chuyển động. Ô nào có đủ
+   tỉ lệ điểm ảnh chuyển động => phát nốt nhạc của ô đó.
+   Không dùng thư viện ngoài, chạy được khi không có mạng.
+   ========================================================= */
+
+// ---------- Cấu hình dễ chỉnh ----------
+const NOTES = [            // thang ngũ cung Đô trưởng: vẫy kiểu gì cũng êm tai
+  {name:"Đô", f:261.63},{name:"Rê", f:293.66},{name:"Mi", f:329.63},{name:"Sol",f:392.00},
+  {name:"La", f:440.00},{name:"Đô", f:523.25},{name:"Rê", f:587.33},{name:"Mi", f:659.25}
+];
+// Giai điệu mở đầu thử thách (chỉ số ô 0..7, null = nghỉ).
+// "Mary Had a Little Lamb" – bài hát thiếu nhi thế kỷ 19, thuộc phạm vi công cộng.
+const TUNE = [2,1,0,1, 2,2,2,null, 1,1,1,null, 2,3,3,null,
+              2,1,0,1, 2,2,2,2,    1,1,2,1,    0,null,null,null];
+const GAME_SECONDS = 60;
+const GAME_BPM = 80;       // mỗi nhịp một ô sáng
+const FREE_BPM = 100;
+const PIXEL_DIFF = 28;     // độ chênh sáng để coi một điểm ảnh là "chuyển động"
+const SW = 96, SH = 54;    // kích thước ảnh thu nhỏ dùng để phân tích
+
+// ---------- Phần tử giao diện ----------
+const $ = id => document.getElementById(id);
+const view = $("view"), ctx = view.getContext("2d");
+const W = view.width, H = view.height;
+const video = $("cam");
+const small = document.createElement("canvas"); small.width = SW; small.height = SH;
+const sctx = small.getContext("2d", {willReadFrequently:true});
+const maskCv = document.createElement("canvas"); maskCv.width = SW; maskCv.height = SH;
+const mctx = maskCv.getContext("2d");
+const maskImg = mctx.createImageData(SW, SH);
+
+// ---------- Các ô chạm ----------
+const zones = [];
+(function buildZones(){
+  const n = NOTES.length, left = 0.02, total = 0.96, gap = 0.012;
+  const w = (total - gap*(n-1)) / n;
+  for (let i=0;i<n;i++){
+    zones.push({type:"note", idx:i, x:left+i*(w+gap), y:0.04, w:w, h:0.22,
+                hue: 330 - i*38, label:NOTES[i].name});
+  }
+  zones.push({type:"kick", x:0.02, y:0.60, w:0.15, h:0.30, hue:45,  label:"TRỐNG"});
+  zones.push({type:"cym",  x:0.83, y:0.60, w:0.15, h:0.30, hue:175, label:"CHŨM CHỌE"});
+  for (const z of zones){
+    z.act = 0; z.on = false; z.last = 0; z.flash = 0;
+    z.px = Math.floor(z.x*SW); z.py = Math.floor(z.y*SH);
+    z.pw = Math.max(1, Math.round(z.w*SW)); z.ph = Math.max(1, Math.round(z.h*SH));
+  }
+})();
+
+// ---------- Âm thanh (Web Audio) ----------
+let ac = null, master = null, noiseBuf = null;
+function initAudio(){
+  if (ac) { if (ac.state === "suspended") ac.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  ac = new AC();
+  const comp = ac.createDynamicsCompressor();
+  master = ac.createGain(); master.gain.value = 0.8;
+  master.connect(comp); comp.connect(ac.destination);
+  noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+  const d = noiseBuf.getChannelData(0);
+  for (let i=0;i<d.length;i++) d[i] = Math.random()*2-1;
+}
+function env(g, t, vol, dur){
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(vol, t+0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+}
+function osc(type, freq, t, dur, dest, detune){
+  const o = ac.createOscillator(); o.type = type; o.frequency.value = freq;
+  if (detune) o.detune.value = detune;
+  o.connect(dest); o.start(t); o.stop(t+dur+0.05);
+  return o;
+}
+function playNote(freq){
+  if (!ac) return;
+  const t = ac.currentTime, kind = $("inst").value;
+  const g = ac.createGain(); g.connect(master);
+  if (kind === "piano"){
+    env(g, t, 0.5, 1.4);
+    osc("triangle", freq, t, 1.4, g);
+    const g2 = ac.createGain(); g2.gain.value = 0.3; g2.connect(g);
+    osc("sine", freq*2, t, 1.4, g2);
+  } else if (kind === "synth"){
+    env(g, t, 0.28, 0.7);
+    const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.Q.value = 6;
+    lp.frequency.setValueAtTime(3200, t); lp.frequency.exponentialRampToValueAtTime(500, t+0.5);
+    lp.connect(g);
+    osc("sawtooth", freq, t, 0.7, lp); osc("sawtooth", freq, t, 0.7, lp, 9);
+  } else {
+    env(g, t, 0.35, 0.45);
+    const lp = ac.createBiquadFilter(); lp.type = "lowpass";
+    lp.frequency.setValueAtTime(2600, t); lp.frequency.exponentialRampToValueAtTime(350, t+0.25);
+    lp.connect(g);
+    osc("square", freq, t, 0.45, lp);
+  }
+}
+function noise(t, dur, vol, filterType, filterFreq){
+  const s = ac.createBufferSource(); s.buffer = noiseBuf;
+  const f = ac.createBiquadFilter(); f.type = filterType; f.frequency.value = filterFreq;
+  const g = ac.createGain(); env(g, t, vol, dur);
+  s.connect(f); f.connect(g); g.connect(master);
+  s.start(t); s.stop(t+dur+0.05);
+}
+function kick(vol){
+  if (!ac) return; const t = ac.currentTime;
+  const g = ac.createGain(); env(g, t, vol, 0.32); g.connect(master);
+  const o = osc("sine", 160, t, 0.32, g);
+  o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(45, t+0.15);
+}
+function hat(vol){ if (ac) noise(ac.currentTime, 0.06, vol, "highpass", 7000); }
+function snare(vol){ if (ac) noise(ac.currentTime, 0.16, vol, "bandpass", 1800); }
+function cymbal(vol){ if (ac) noise(ac.currentTime, 0.6, vol, "highpass", 5000); }
+
+// ---------- Hiệu ứng ----------
+const rings = [];
+function burst(z){
+  z.flash = 1;
+  rings.push({x:(z.x+z.w/2)*W, y:(z.y+z.h/2)*H, r:20, life:1, hue:z.hue});
+}
+
+// ---------- Trạng thái trò chơi ----------
+let mode = "free";            // "free" | "game"
+let camOn = false;
+const game = {running:false, start:0, steps:[], i:-1, cur:null, score:0, combo:0, best:0, hits:0, total:0};
+const free = {t0:0, step:-1};
+
+function makeSteps(){
+  const beatMs = 60000/GAME_BPM, n = Math.floor(GAME_SECONDS*1000/beatMs);
+  const s = TUNE.slice(0, n);
+  let idx = 2;
+  while (s.length < n){
+    if (s.length % 8 === 7) { s.push(null); continue; }
+    const moves = [-2,-1,1,2];
+    idx = Math.max(0, Math.min(NOTES.length-1, idx + moves[Math.floor(Math.random()*moves.length)]));
+    s.push(idx);
+  }
+  return s;
+}
+function startGame(){
+  initAudio();
+  mode = "game";
+  $("mGame").classList.add("on"); $("mFree").classList.remove("on");
+  $("startOv").hidden = true; $("endOv").hidden = true; $("hud").hidden = false;
+  Object.assign(game, {running:true, start:performance.now()+3000, steps:makeSteps(), i:-1, cur:null,
+                       score:0, combo:0, best:0, hits:0, total:0});
+  updateHud(GAME_SECONDS);
+}
+function startFree(){
+  initAudio();
+  mode = "free"; game.running = false; game.cur = null;
+  $("mFree").classList.add("on"); $("mGame").classList.remove("on");
+  $("startOv").hidden = true; $("endOv").hidden = true; $("hud").hidden = true;
+  free.t0 = performance.now(); free.step = -1;
+}
+function endGame(){
+  game.running = false; game.cur = null;
+  $("hud").hidden = true;
+  $("eScore").textContent = game.score;
+  const pct = game.total ? Math.round(100*game.hits/game.total) : 0;
+  $("eDetail").textContent = "Bắt trúng " + game.hits + "/" + game.total + " nốt (" + pct + "%) · Chuỗi dài nhất: " + game.best;
+  $("endOv").hidden = false;
+  cymbal(0.4);
+}
+function updateHud(timeLeft){
+  $("hScore").textContent = game.score;
+  $("hCombo").textContent = game.combo;
+  $("hTime").textContent = Math.max(0, Math.ceil(timeLeft));
+}
+function hitTarget(){
+  const c = game.cur; if (!c || c.hit || !c.zone) return;
+  c.hit = true; game.hits++; game.combo++; game.best = Math.max(game.best, game.combo);
+  game.score += 100 + Math.min(game.combo, 10)*10;
+  playNote(NOTES[c.zone.idx].f); burst(c.zone);
+}
+function tickGame(now){
+  if (!game.running) return;
+  const beatMs = 60000/GAME_BPM, el = now - game.start;
+  if (el < 0) return;
+  const i = Math.floor(el/beatMs);
+  if (i !== game.i){
+    if (game.cur && game.cur.zone && !game.cur.hit) game.combo = 0;   // trượt nốt trước
+    game.i = i;
+    if (i >= game.steps.length){ endGame(); return; }
+    const n = game.steps[i];
+    game.cur = {zone: n===null ? null : zones[n], hit:false, t0: game.start + i*beatMs};
+    if (game.cur.zone) game.total++;
+    if (i % 2 === 0) kick(0.45); else snare(0.12);
+    hat(0.08);
+  }
+  updateHud(GAME_SECONDS - el/1000);
+}
+function tickFreeBeat(now){
+  if (mode !== "free" || !$("beat").checked || !ac) return;
+  const stepMs = 60000/FREE_BPM/2;
+  const s = Math.floor((now - free.t0)/stepMs);
+  if (s === free.step) return;
+  free.step = s;
+  hat(0.07);
+  if (s % 4 === 0) kick(0.5);
+  if (s % 4 === 2) snare(0.14);
+}
+
+// Một ô được kích hoạt (bởi camera hoặc chuột/chạm)
+function fire(z){
+  if (z.type === "kick"){ kick(0.9); burst(z); return; }
+  if (z.type === "cym"){ cymbal(0.45); burst(z); return; }
+  if (mode === "game"){
+    if (game.running && game.cur && game.cur.zone === z) hitTarget();
+    return;                                   // trong thử thách, ô không sáng thì không kêu
+  }
+  playNote(NOTES[z.idx].f); burst(z);
+}
+
+// ---------- Camera và nhận diện chuyển động ----------
+let prevGray = null, lastVT = -1;
+const gray = new Uint8Array(SW*SH), moved = new Uint8Array(SW*SH);
+
+function drawVideo(c, w, h){
+  const vw = video.videoWidth, vh = video.videoHeight; if (!vw) return;
+  const r = w/h; let sx=0, sy=0, sw=vw, sh=vh;
+  if (vw/vh > r){ sw = vh*r; sx = (vw-sw)/2; } else { sh = vw/r; sy = (vh-sh)/2; }
+  c.save(); c.translate(w,0); c.scale(-1,1);          // lật gương cho tự nhiên
+  c.drawImage(video, sx, sy, sw, sh, 0, 0, w, h);
+  c.restore();
+}
+function threshold(){ return 0.30 - Number($("sens").value)*0.025; }   // tỉ lệ điểm ảnh chuyển động cần có
+
+function detect(now){
+  drawVideo(sctx, SW, SH);
+  const d = sctx.getImageData(0,0,SW,SH).data, md = maskImg.data;
+  for (let i=0, p=0; i<gray.length; i++, p+=4){
+    gray[i] = (d[p]*3 + d[p+1]*6 + d[p+2]) / 10;
+  }
+  if (prevGray){
+    for (let i=0, p=0; i<gray.length; i++, p+=4){
+      const m = Math.abs(gray[i]-prevGray[i]) > PIXEL_DIFF ? 1 : 0;
+      moved[i] = m;
+      md[p]=63; md[p+1]=240; md[p+2]=200; md[p+3]= m ? 150 : 0;
+    }
+    mctx.putImageData(maskImg, 0, 0);
+    const T = threshold();
+    for (const z of zones){
+      let count = 0;
+      for (let y=z.py; y<z.py+z.ph && y<SH; y++){
+        const row = y*SW;
+        for (let x=z.px; x<z.px+z.pw && x<SW; x++) count += moved[row+x];
+      }
+      const frac = count/(z.pw*z.ph);
+      z.act = Math.max(frac, z.act*0.6);
+      if (!z.on && z.act > T && now - z.last > 220){ z.on = true; z.last = now; fire(z); }
+      else if (z.on && z.act < T*0.5) z.on = false;
+      // trong thử thách: tay đang vẫy sẵn ở ô vừa sáng cũng được tính
+      if (game.running && game.cur && game.cur.zone === z && !game.cur.hit && z.act > T) hitTarget();
+    }
+    prevGray.set(gray);
+  } else {
+    prevGray = new Uint8Array(gray);
+  }
+}
+
+async function startCamera(){
+  initAudio();
+  $("msg").textContent = "Đang xin quyền dùng camera…";
+  try{
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("no-api");
+    const stream = await navigator.mediaDevices.getUserMedia(
+      {video:{width:{ideal:1280}, height:{ideal:720}, facingMode:"user"}, audio:false});
+    video.srcObject = stream;
+    await video.play();
+    camOn = true;
+    $("startOv").hidden = true;
+    startFree();
+  }catch(e){
+    $("msg").textContent = "Không mở được camera. Hãy tải tệp này về máy, mở bằng Chrome hoặc Edge và bấm Cho phép khi được hỏi. Bạn vẫn có thể chơi bằng chuột / chạm.";
+  }
+}
+
+// ---------- Chơi bằng chuột / chạm ----------
+const pointerZone = new Map();
+function zoneAt(ev){
+  const r = view.getBoundingClientRect();
+  const nx = (ev.clientX - r.left)/r.width, ny = (ev.clientY - r.top)/r.height;
+  return zones.find(z => nx>=z.x && nx<=z.x+z.w && ny>=z.y && ny<=z.y+z.h) || null;
+}
+function onPointer(ev){
+  if (ev.type === "pointermove" && ev.pointerType === "mouse" && ev.buttons === 0 && camOn) return;
+  const z = zoneAt(ev);
+  if (z && pointerZone.get(ev.pointerId) !== z){ initAudio(); fire(z); }
+  pointerZone.set(ev.pointerId, z);
+}
+view.addEventListener("pointerdown", ev => { pointerZone.delete(ev.pointerId); onPointer(ev); });
+view.addEventListener("pointermove", onPointer);
+view.addEventListener("pointerup", ev => pointerZone.delete(ev.pointerId));
+view.addEventListener("pointerleave", ev => pointerZone.delete(ev.pointerId));
+
+// ---------- Vẽ ----------
+function rrect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+}
+function drawZones(now){
+  const beatMs = 60000/GAME_BPM;
+  for (const z of zones){
+    const x=z.x*W, y=z.y*H, w=z.w*W, h=z.h*H;
+    const isTarget = game.running && game.cur && game.cur.zone === z && !game.cur.hit;
+    const dim = mode === "game" && z.type === "note" && !isTarget;
+    let a = dim ? 0.10 : 0.28;
+    a += z.flash*0.6; if (isTarget) a = 0.75;
+    rrect(x,y,w,h,18);
+    ctx.fillStyle = "hsla("+z.hue+",95%,60%,"+Math.min(a,0.95)+")"; ctx.fill();
+    ctx.lineWidth = isTarget ? 8 : 3;
+    ctx.strokeStyle = "hsla("+z.hue+",100%,"+(isTarget?85:70)+"%,"+(dim?0.35:0.95)+")"; ctx.stroke();
+    if (isTarget){                                    // thanh thời gian còn lại của nốt
+      const left = 1 - Math.min(1, (now - game.cur.t0)/beatMs);
+      ctx.fillStyle = "#fff"; ctx.fillRect(x+10, y+h-16, (w-20)*left, 8);
+    }
+    ctx.fillStyle = dim ? "rgba(255,255,255,.45)" : "#fff";
+    ctx.font = "800 " + (z.type==="note" ? 40 : 26) + "px 'Segoe UI',system-ui,sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.shadowColor = "rgba(0,0,0,.7)"; ctx.shadowBlur = 8;
+    ctx.fillText(z.label, x+w/2, y+h/2);
+    ctx.shadowBlur = 0;
+    z.flash *= 0.88;
+  }
+}
+function drawRings(){
+  for (let i=rings.length-1;i>=0;i--){
+    const r = rings[i];
+    ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, Math.PI*2);
+    ctx.lineWidth = 10*r.life; ctx.strokeStyle = "hsla("+r.hue+",100%,70%,"+r.life+")"; ctx.stroke();
+    r.r += 9; r.life -= 0.035;
+    if (r.life <= 0) rings.splice(i,1);
+  }
+}
+function drawCountdown(now){
+  if (!game.running) return;
+  const left = game.start - now; if (left <= 0) return;
+  ctx.fillStyle = "rgba(13,11,31,.55)"; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle = "#ffd23f"; ctx.font = "800 260px 'Segoe UI',system-ui,sans-serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(Math.ceil(left/1000), W/2, H/2);
+  ctx.fillStyle = "#fff"; ctx.font = "700 40px 'Segoe UI',system-ui,sans-serif";
+  ctx.fillText("Vẫy tay vào ô đang sáng!", W/2, H/2+170);
+}
+function frame(){
+  requestAnimationFrame(frame);
+  const now = performance.now();
+  if (camOn && video.readyState >= 2){
+    drawVideo(ctx, W, H);
+    ctx.fillStyle = "rgba(13,11,31,.18)"; ctx.fillRect(0,0,W,H);
+    if (video.currentTime !== lastVT){ lastVT = video.currentTime; detect(now); }
+    if ($("mask").checked){
+      ctx.save(); ctx.globalAlpha = 0.55; ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(maskCv, 0, 0, W, H); ctx.restore();
+    }
+  } else {
+    const g = ctx.createLinearGradient(0,0,W,H);
+    g.addColorStop(0,"#241a5c"); g.addColorStop(1,"#0d0b1f");
+    ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  }
+  tickGame(now); tickFreeBeat(now);
+  drawZones(now); drawRings(); drawCountdown(now);
+}
+
+// ---------- Nút bấm ----------
+$("btnCam").addEventListener("click", startCamera);
+$("btnTouch").addEventListener("click", () => { $("startOv").hidden = true; startFree(); });
+$("mFree").addEventListener("click", startFree);
+$("mGame").addEventListener("click", startGame);
+$("btnAgain").addEventListener("click", startGame);
+$("btnFree").addEventListener("click", startFree);
+$("beat").addEventListener("change", () => { initAudio(); free.t0 = performance.now(); free.step = -1; });
+$("btnFull").addEventListener("click", () => {
+  try{
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(()=>{});
+  }catch(e){}
+});
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
